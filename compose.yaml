@@ -1,0 +1,47 @@
+name: babil-ipc
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ipc
+      POSTGRES_USER: ipc
+      POSTGRES_PASSWORD: ${PGPASSWORD:?configure password}
+    restart: unless-stopped
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ipc -d ipc"]
+      interval: 4s
+      timeout: 4s
+      retries: 30
+  app:
+    build: .
+    environment:
+      DOMAIN: ${DOMAIN:?configure domain}
+      SECRET_KEY: ${SECRET_KEY:?configure secret}
+      PGHOST: db
+      PGUSER: ipc
+      PGDATABASE: ipc
+      PGPASSWORD: ${PGPASSWORD:?configure password}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    command: ["sh","-ec","python manage.py migrate --noinput && exec gunicorn --no-control-socket --workers 2 --bind 0.0.0.0:8000 --timeout 60 portal.wsgi:application"]
+  proxy:
+    image: caddy:2-alpine
+    depends_on: [app]
+    environment:
+      DOMAIN: ${DOMAIN:?configure domain}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificate:/data
+      - caddy_config:/config
+    restart: unless-stopped
+volumes:
+  pgdata:
+  certificate:
+  caddy_config:
